@@ -101,6 +101,17 @@ summary{padding:12px 14px;background:var(--card);border:1px solid var(--line);bo
 details[open] summary{border-radius:12px 12px 0 0}
 details>.in{background:var(--card);border:1px solid var(--line);border-top:0;border-radius:0 0 12px 12px;padding:12px 14px}
 code{background:var(--line);padding:1px 5px;border-radius:5px;font-size:13px}
+.kpi{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+.kp{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.kp b{display:block;font-size:22px;margin:2px 0}
+.kp small{display:block}
+.pb{height:8px;background:var(--line);border-radius:99px;overflow:hidden;margin:6px 0}
+.pb i{display:block;height:100%;border-radius:99px}
+.mc{flex:1;height:16px;margin:0 .5px;border-radius:2px}
+.srch{width:100%;padding:11px 12px;border-radius:12px;border:1px solid var(--line);background:var(--card);margin:6px 0 8px}
+.nav button{position:relative}
+.nb{position:absolute;top:3px;left:55%;background:var(--late);color:#fff;border-radius:99px;font-size:10px;min-width:17px;padding:1px 4px}
+.tlr{cursor:pointer}
 </style>
 </head>
 <body>
@@ -165,13 +176,13 @@ const TPLNAMES={docs:'Richiesta documenti',checkin:'Istruzioni check-in',arrived
 function defSettings(){
  const tasks={};TASKDEFS.forEach(d=>tasks[d.k]={on:d.on!==false,off:d.off,time:d.time||''});
  const apts={};APTS.forEach(a=>apts[a]={addr:'',access:'',wifi:'',wifipass:'',notes:''});
- return {host:'',cleaner:{name:'',phone:''},defCI:'15:00',defCO:'10:00',alarm:0,apts,tasks,
+ return {host:'',cleaner:{name:'',phone:''},defCI:'15:00',defCO:'10:00',alarm:0,cleanCost:0,comm:{Airbnb:0,Booking:0,Diretta:0,Altro:0},apts,tasks,
   recurring:[
    {id:'cal',t:'Aggiornare calendari e prezzi (Airbnb, Booking)',freq:'week',dow:1,dom:1,time:'09:00',on:true},
    {id:'promo',t:'Promuovere annunci e rispondere alle recensioni',freq:'week',dow:4,dom:1,time:'10:00',on:true},
    {id:'stock',t:'Controllare scorte e biancheria',freq:'month',dow:1,dom:1,time:'10:00',on:true},
    {id:'istatm',t:'Comunicazione ISTAT mensile',freq:'month',dow:1,dom:3,time:'10:00',on:false}],
-  tpl:clone(DEFTPL)};
+  tpl:clone(DEFTPL),tplApt:{amaretto:{it:{},en:{}},nocino:{it:{},en:{}},balsamico:{it:{},en:{}}}};
 }
 function merge(base,over){
  if(over==null)return base;
@@ -180,8 +191,8 @@ function merge(base,over){
 }
 
 /* ---------- stato e salvataggio ---------- */
-let S={settings:defSettings(),bookings:{},todos:{},st:{recDone:{},tip:false}};
-let UI={tab:'oggi',aptFilter:'all',showDone:false,pending:false,sheet:null,getDraft:null,restore:null};
+let S={settings:defSettings(),bookings:{},todos:{},st:{recDone:{},tip:false,lastBackup:0}};
+let UI={q:'',anP:'month',anO:0,tab:'oggi',aptFilter:'all',showDone:false,pending:false,sheet:null,getDraft:null,restore:null};
 let ITEMS={};let DB=null;
 const LSK='hostmgr-v1';
 function lsLoad(){try{const j=JSON.parse(localStorage.getItem(LSK)||'null');if(j){S.settings=merge(defSettings(),j.settings);S.bookings=j.bookings||{};S.todos=j.todos||{};S.st=merge(S.st,j.st)}}catch(e){}}
@@ -260,7 +271,8 @@ function vars(b){
 }
 function msgFor(it){
  if(!it||!it.tpl)return '';const b=it.b;const l=it.tpl==='cleaner'?'it':(b.lang||'it');
- const tpl=(S.settings.tpl[l]&&S.settings.tpl[l][it.tpl])||DEFTPL.it[it.tpl]||'';
+ const ov=((S.settings.tplApt[b.apt]||{})[l]||{})[it.tpl];
+ const tpl=(ov&&ov.trim())?ov:((S.settings.tpl[l]&&S.settings.tpl[l][it.tpl])||DEFTPL.it[it.tpl]||'');
  const v=vars(b);return tpl.replace(/\{(\w+)\}/g,(m,k)=>k in v?v[k]:m).replace(/\n{3,}/g,'\n\n').trim();
 }
 function toPhone(it){return it.def&&it.def.to==='cleaner'?S.settings.cleaner.phone:it.b&&it.b.phone}
@@ -304,10 +316,14 @@ function vOggi(){
  const noAddr=APTS.every(a=>!S.settings.apts[a].addr);
  const tip=!S.st.tip?`<div class="card"><b>📱 Per ricevere le notifiche</b><br><small>Vai su <b>Altro → Calendario del telefono</b> ed esporta i promemoria: suoneranno sul tuo iPhone anche con l'app chiusa.</small><button class="btn sec" data-act="tab" data-v="altro">Apri Altro</button></div>`:'';
  const miss=noAddr?`<div class="card"><b>🏠 Completa i dati degli appartamenti</b><br><small>Indirizzo, accesso, Wi-Fi e password finiscono automaticamente nei messaggi agli ospiti.</small><button class="btn sec" data-act="tab" data-v="altro">Vai in Altro</button></div>`:'';
+ const wk7=addDays(today,7),arr=Object.values(S.bookings).filter(b=>b.ci>=today&&b.ci<=wk7).length,dep=Object.values(S.bookings).filter(b=>b.co>=today&&b.co<=wk7).length;
+ const mo=new Date(),ms=ymd(new Date(mo.getFullYear(),mo.getMonth(),1)),me=ymd(new Date(mo.getFullYear(),mo.getMonth()+1,1)),ST=stats(ms,me);
+ const tiles=`<div class="kpi" style="grid-template-columns:repeat(3,1fr)"><div class="kp"><small>Arrivi 7 g</small><b>${arr}</b></div><div class="kp"><small>Partenze 7 g</small><b>${dep}</b></div><div class="kp"><small>Occupaz. mese</small><b>${fmtP(ST.tot.nights/(diffDays(ms,me)*3)*100)}</b></div></div>`;
+ const bk=(Object.keys(S.bookings).length&&Date.now()-(S.st.lastBackup||0)>30*864e5)?`<div class="card"><b>💾 Fai un backup</b><br><small>Non ne fai da più di 30 giorni. Copia il testo e incollalo in Note.</small><button class="btn sec" data-act="backup">Copia backup ora</button></div>`:'';
  const empty=!items.length?`<div class="card mut" style="text-align:center">Niente da fare 🎉<br><small>Aggiungi un soggiorno con il pulsante ＋ e creo io tutte le attività.</small></div>`:'';
  return `<h1>${S.settings.host?'Ciao '+esc(firstName(S.settings.host))+' 👋':'Ciao 👋'}</h1><div class="mut" style="margin-bottom:10px;text-transform:capitalize">${fmtLong(now)}</div>
  ${APTS.map(a=>`<button class="apt" style="--c:${ACOL[a]}" data-act="aptc" data-v="${a}"><span class="dot"></span><span><b>${aptName(a)}</b><small>${esc(aptStatus(a))}</small></span></button>`).join('')}
- ${tip}${miss}
+ ${tiles}${bk}${tip}${miss}
  ${sec('⚠️ Arretrati',g.late,true)}${sec('Oggi',g.today)}${sec('Domani',g.tom)}${sec('Prossimi giorni',g.week,true)}${sec('Più avanti',g.later,true)}${empty}
  <div class="row2" style="margin-top:14px"><button class="btn sec" data-act="newt">＋ Attività</button><button class="btn sec" data-act="sd">${UI.showDone?'Nascondi fatte':'Mostra fatte'}</button></div>`;
 }
@@ -324,21 +340,26 @@ function vCal(){
    const clipped=diffDays(start,b.ci)<0;
    const left=L+(clipped?0:s*W+W/2),right=L+Math.min(N,e)*W+(e>=N?0:W/2);
    return `<button class="bar" style="--c:${ACOL[a]};left:${left+1}px;width:${Math.max(24,right-left-2)}px" data-act="editb" data-id="${b.id}">${esc(firstName(b.name))}<small>${b.source} · ${diffDays(b.ci,b.co)}n</small></button>`}).join('');
-  return `<div class="tlr"><div class="lbl" style="--c:${ACOL[a]}"><i></i>${aptName(a)}</div>${vl}${bars}</div>`}).join('');
+  return `<div class="tlr" data-act="cell" data-apt="${a}"><div class="lbl" style="--c:${ACOL[a]}"><i></i>${aptName(a)}</div>${vl}${bars}</div>`}).join('');
  const gp=APTS.map(a=>{const gs=gaps(a);return `<div class="card"><b style="color:${ACOL[a]}">${aptName(a)}</b>${gs.length?gs.map(([x,y])=>{
    const soon=diffDays(today,x)<=14;return `<div class="gap"><span style="flex:1">${y?`${fmtD(x)} → ${fmtD(y)} · <b>${diffDays(x,y)} notti</b>`:`dal ${fmtD(x)} in poi`}</span>${soon?'<span class="badge">da promuovere</span>':''}</div>`}).join(''):'<br><small>Nessun periodo libero nei prossimi 60 giorni</small>'}</div>`}).join('');
- return `<h1>Calendario</h1><div class="mut" style="margin-bottom:10px">Scorri di lato · tocca una prenotazione per modificarla</div>
+ return `<h1>Calendario</h1><div class="mut" style="margin-bottom:10px">Scorri di lato · tocca una prenotazione per modificarla, o uno spazio vuoto per crearne una</div>
  <div class="tl"><div class="tlin" style="width:${wid}px"><div class="tlh">${head}</div>${rows}</div></div>
  <h2>Periodi liberi</h2>${gp}`;
 }
-function vSogg(){
- const today=todayS();let bs=sortedBookings(UI.aptFilter==='all'?null:UI.aptFilter);
+function listSogg(){
+ const today=todayS(),q=(UI.q||'').toLowerCase().trim();
+ let bs=sortedBookings(UI.aptFilter==='all'?null:UI.aptFilter);
+ if(q)bs=bs.filter(b=>(b.name+' '+b.phone+' '+b.source+' '+aptName(b.apt)).toLowerCase().includes(q));
  const card=b=>{const ts=bookingTasks(b),dn=ts.filter(t=>t.done).length;const late=ts.filter(t=>!t.done&&ymd(t.due)<today).length;
-  return `<button class="it" style="--c:${ACOL[b.apt]};padding:12px" data-act="editb" data-id="${b.id}"><div class="tx"><b>${esc(b.name)} <span class="badge">${esc(b.source)}</span></b><small>${aptName(b.apt)} · ${fmtD(b.ci)} → ${fmtD(b.co)} · ${diffDays(b.ci,b.co)} notti · ${b.guests} osp.</small></div><div class="tm">${dn}/${ts.length}${late?`<br><span style="color:var(--late)">${late} in ritardo</span>`:''}</div></button>`};
- const cur=bs.filter(b=>b.ci<=today&&b.co>=today),fut=bs.filter(b=>b.ci>today),past=bs.filter(b=>b.co<today).reverse().slice(0,15);
+  const pr=b.price?` · €${esc(b.price)} ${b.paid?'✓ incassato':'da incassare'}`:'';
+  return `<button class="it" style="--c:${ACOL[b.apt]};padding:12px" data-act="editb" data-id="${b.id}"><div class="tx"><b>${esc(b.name)} <span class="badge">${esc(b.source)}</span></b><small>${aptName(b.apt)} · ${fmtD(b.ci)} → ${fmtD(b.co)} · ${diffDays(b.ci,b.co)} notti · ${b.guests} osp.${pr}</small></div><div class="tm">${dn}/${ts.length}${late?`<br><span style="color:var(--late)">${late} in ritardo</span>`:''}</div></button>`};
+ const cur=bs.filter(b=>b.ci<=today&&b.co>=today),fut=bs.filter(b=>b.ci>today),past=bs.filter(b=>b.co<today).reverse().slice(0,q?999:15);
  const sec=(t,a)=>a.length?`<h2>${t} <span class="badge">${a.length}</span></h2>`+a.map(card).join(''):'';
- return `<h1>Soggiorni</h1><div class="chips" style="margin-top:8px">${['all',...APTS].map(a=>`<button class="chip ${UI.aptFilter===a?'on':''}" data-act="filt" data-v="${a}">${a==='all'?'Tutti':aptName(a)}</button>`).join('')}</div>
- ${sec('In corso',cur)}${sec('Prossimi',fut)}${sec('Passati',past)}${!bs.length?'<div class="card mut" style="text-align:center">Nessun soggiorno ancora.<br><small>Tocca ＋ per aggiungere il primo.</small></div>':''}`;
+ return sec('In corso',cur)+sec('Prossimi',fut)+sec('Passati',past)+(!bs.length?'<div class="card mut" style="text-align:center">Nessun soggiorno trovato.<br><small>Tocca ＋ per aggiungerne uno.</small></div>':'');
+}
+function vSogg(){
+ return `<h1>Soggiorni</h1><input id="q" class="srch" placeholder="🔍 Cerca ospite, telefono, canale…" value="${esc(UI.q)}"><div class="chips">${['all',...APTS].map(a=>`<button class="chip ${UI.aptFilter===a?'on':''}" data-act="filt" data-v="${a}">${a==='all'?'Tutti':aptName(a)}</button>`).join('')}</div><div id="slist">${listSogg()}</div>`;
 }
 const fld=(label,path,val,type,ph)=>`<label class="f"><span>${label}</span><input data-set="${path}" data-t="${type||'str'}" type="${type==='num'?'number':(type==='time'?'time':'text')}" value="${esc(val)}" placeholder="${esc(ph||'')}"></label>`;
 const area=(label,path,val,ph,rows)=>`<label class="f"><span>${label}</span><textarea data-set="${path}" rows="${rows||4}" placeholder="${esc(ph||'')}">${esc(val)}</textarea></label>`;
@@ -358,6 +379,7 @@ function vAltro(){
   ${r.freq==='week'?`<select data-set="recurring.${i}.dow" data-t="num">${DOW.map((n,k)=>`<option value="${k}" ${+r.dow===k?'selected':''}>${n}</option>`).join('')}</select>`:''}
   ${r.freq==='month'?`<span>giorno</span><input type="number" min="1" max="28" data-set="recurring.${i}.dom" data-t="num" value="${r.dom}">`:''}
   <span>ore</span><input type="time" data-set="recurring.${i}.time" value="${esc(r.time)}"><button class="mini" data-act="delrec" data-i="${i}">Elimina</button></div></div>`).join('');
+ const tplApt=APTS.map(ap=>`<details><summary style="border-left:6px solid ${ACOL[ap]}">💬 Messaggi ${aptName(ap)}</summary><div class="in">${['it','en'].map(l=>`<b>${l==='it'?'🇮🇹 Italiano':'🇬🇧 English'}</b><button class="btn sec" data-act="cptpl" data-a="${ap}" data-v="${l}" style="margin:6px 0 10px">Parti dal modello generale</button>${Object.keys(DEFTPL[l]).map(k=>area(TPLNAMES[k]||k,'tplApt.'+ap+'.'+l+'.'+k,((s.tplApt[ap]||{})[l]||{})[k]||'',s.tpl[l][k],6)).join('')}`).join('')}</div></details>`).join('');
  const tpls=['it','en'].map(l=>`<details><summary>${l==='it'?'🇮🇹 Messaggi in italiano':'🇬🇧 Messaggi in inglese'}</summary><div class="in">${Object.keys(DEFTPL[l]).map(k=>area(TPLNAMES[k]||k,'tpl.'+l+'.'+k,s.tpl[l][k],'',7)).join('')}${l==='it'?area(TPLNAMES.cleaner,'tpl.it.cleaner',s.tpl.it.cleaner,'',6):''}<button class="btn sec" data-act="rsttpl" data-v="${l}">Ripristina modelli originali</button></div></details>`).join('');
  return `<h1>Altro</h1>
  <div class="card"><b>📱 Calendario del telefono (notifiche)</b><br><small>Crea un file con tutti i promemoria. Aprilo sull'iPhone e aggiungilo al calendario: ogni attività suona all'ora giusta, anche con l'app chiusa. Dentro ogni promemoria trovi già il messaggio pronto da copiare.</small>
@@ -371,14 +393,67 @@ function vAltro(){
  <h2>Appartamenti</h2>${apts}
  <h2>Attività automatiche per ogni soggiorno</h2><div class="card">${tcfg}</div>
  <h2>Attività ricorrenti</h2><div class="card">${rec}<button class="btn sec" data-act="addrec">＋ Nuova attività ricorrente</button></div>
- <h2>Modelli dei messaggi</h2><div class="hint">Segnaposto: <code>{nome}</code> <code>{appartamento}</code> <code>{checkin}</code> <code>{checkout}</code> <code>{orain}</code> <code>{orafuori}</code> <code>{indirizzo}</code> <code>{accesso}</code> <code>{wifi}</code> <code>{wifipass}</code> <code>{ospiti}</code> <code>{prezzo}</code> <code>{host}</code> <code>{pulizie}</code> <code>{cambio}</code></div>${tpls}
+ <h2>Costi (per l'analisi)</h2><div class="card">${fld('Costo di una pulizia €','cleanCost',s.cleanCost,'num')}<div class="row2">${SOURCES.map(k=>fld('Commissione '+k+' %','comm.'+k,s.comm[k],'num')).join('')}</div></div>
+ <h2>Messaggi diversi per appartamento</h2><div class="hint">Ogni appartamento può avere i suoi messaggi (istruzioni di check-in, regole, parcheggio…). Se un campo è <b>vuoto</b>, l'app usa il modello generale qui sotto.</div>${tplApt}
+ <h2>Modelli generali dei messaggi</h2><div class="hint">Segnaposto: <code>{nome}</code> <code>{appartamento}</code> <code>{checkin}</code> <code>{checkout}</code> <code>{orain}</code> <code>{orafuori}</code> <code>{indirizzo}</code> <code>{accesso}</code> <code>{wifi}</code> <code>{wifipass}</code> <code>{ospiti}</code> <code>{prezzo}</code> <code>{host}</code> <code>{pulizie}</code> <code>{cambio}</code></div>${tpls}
  <h2>Dati</h2><div class="card"><small>${open} soggiorni salvati. I dati restano nel tuo account.</small><button class="btn sec" data-act="backup">Copia backup (testo)</button><label class="f" style="margin-top:10px"><span>Ripristina da backup: incolla qui</span><textarea id="rest" rows="3"></textarea></label><button class="btn sec" data-act="restore">Ripristina</button></div>`;
 }
+
+/* ---------- analisi ---------- */
+const fmtE=n=>'€'+Math.round(n).toLocaleString('it-IT');
+const fmtP=n=>(Math.round(n*10)/10).toLocaleString('it-IT')+'%';
+function periodRange(){const t=new Date();
+ if(UI.anP==='month'){const d=new Date(t.getFullYear(),t.getMonth()+UI.anO,1);return {s:ymd(d),e:ymd(new Date(d.getFullYear(),d.getMonth()+1,1)),label:d.toLocaleDateString('it-IT',{month:'long',year:'numeric'})}}
+ const y=t.getFullYear()+UI.anO;return {s:y+'-01-01',e:(y+1)+'-01-01',label:String(y)}}
+const ovN=(b,s,e)=>{const x=b.ci>s?b.ci:s,y=b.co<e?b.co:e;return Math.max(0,diffDays(x,y))};
+function stats(s,e){
+ const today=todayS(),z=()=>({rev:0,nights:0,stays:0,stayNights:0,pres:0,revPast:0,unpaid:0,comm:0});
+ const R={apt:{},tot:z(),src:{}};APTS.forEach(a=>R.apt[a]=z());
+ for(const b of Object.values(S.bookings)){
+  const tot=Math.max(1,diffDays(b.ci,b.co)),n=ovN(b,s,e),pr=parseFloat(b.price)||0;
+  const inP=b.ci>=s&&b.ci<e;
+  if(!n&&!inP)continue;
+  const rev=pr*n/tot,past=pr*ovN(b,s,e<today?e:today)/tot,cm=rev*((+S.settings.comm[b.source]||0)/100);
+  for(const o of [R.apt[b.apt],R.tot]){o.rev+=rev;o.nights+=n;o.pres+=n*(+b.guests||1);o.revPast+=past;o.comm+=cm;if(!b.paid)o.unpaid+=rev;if(inP){o.stays++;o.stayNights+=tot}}
+  const sc=R.src[b.source]||(R.src[b.source]={rev:0,nights:0,stays:0});sc.rev+=rev;sc.nights+=n;if(inP)sc.stays++;
+ }
+ return R;
+}
+function vAn(){
+ const r=periodRange(),R=stats(r.s,r.e),days=diffDays(r.s,r.e),T=R.tot;
+ const occ=T.nights/(days*APTS.length)*100,adr=T.nights?T.rev/T.nights:0;
+ const clean=T.stays*(+S.settings.cleanCost||0),net=T.rev-T.comm-clean;
+ const kp=(l,v,s)=>`<div class="kp"><small>${l}</small><b>${v}</b>${s?`<small>${s}</small>`:''}</div>`;
+ const per=APTS.map(a=>{const o=R.apt[a],oc=o.nights/days*100;
+  return `<div class="card"><b style="color:${ACOL[a]}">${aptName(a)}</b><div class="row3" style="margin-top:6px"><div><small>Fatturato</small><br><b>${fmtE(o.rev)}</b></div><div><small>Notti</small><br><b>${o.nights}</b></div><div><small>Occupaz.</small><br><b>${fmtP(oc)}</b></div></div>
+  <div class="pb"><i style="width:${Math.min(100,oc)}%;background:${ACOL[a]}"></i></div><small>${o.stays} soggiorni · medio ${o.nights?fmtE(o.rev/o.nights):'€0'}/notte</small></div>`}).join('');
+ const srcs=Object.entries(R.src).sort((x,y)=>y[1].rev-x[1].rev);
+ const src=srcs.length?srcs.map(([k,o])=>`<div class="gap"><b style="width:74px">${esc(k)}</b><div style="flex:1"><div class="pb"><i style="width:${T.rev?o.rev/T.rev*100:0}%;background:var(--ac)"></i></div></div><span style="width:110px;text-align:right">${fmtE(o.rev)} · ${o.nights}n</span></div>`).join(''):'<small>Nessun dato nel periodo</small>';
+ let chart='';
+ if(UI.anP==='year'){
+  const y=+r.s.slice(0,4),M=Array.from({length:12},(_,m)=>stats(`${y}-${pad(m+1)}-01`,m===11?`${y+1}-01-01`:`${y}-${pad(m+2)}-01`));
+  const mx=Math.max(1,...M.map(m=>m.tot.rev));
+  const bars=M.map((m,i)=>{let yy=130;return APTS.map(a=>{const h=m.apt[a].rev/mx*120;yy-=h;return h>0?`<rect x="${i*30+6}" y="${yy}" width="22" height="${h}" rx="2" fill="${ACOL[a]}"/>`:''}).join('')+`<text x="${i*30+17}" y="146" font-size="10" text-anchor="middle" fill="var(--mut)">${'GFMAMGLASOND'[i]}</text>`}).join('');
+  chart=`<h2>Fatturato per mese</h2><div class="card"><svg viewBox="0 0 366 152" width="100%">${bars}</svg><small>Picco: ${fmtE(mx)} in un mese</small></div>`;
+ }else{
+  const ds=Array.from({length:days},(_,i)=>addDays(r.s,i));
+  chart=`<h2>Mappa delle notti</h2><div class="card">`+APTS.map(a=>{const bs=sortedBookings(a);
+   return `<div style="display:flex;align-items:center;gap:6px;margin:4px 0"><small style="width:62px">${aptName(a)}</small><div style="display:flex;flex:1">${ds.map(d=>`<i class="mc" style="background:${bs.some(b=>b.ci<=d&&d<b.co)?ACOL[a]:'var(--line)'}"></i>`).join('')}</div></div>`}).join('')+`<small>Colorato = notte occupata (dal 1 al ${days})</small></div>`;
+ }
+ const costHint=(!S.settings.cleanCost&&!Object.values(S.settings.comm).some(x=>+x))?'<br><small>Imposta commissioni e costo pulizie in Altro per un netto realistico.</small>':'';
+ return `<h1>Analisi</h1><div class="chips" style="margin-top:8px"><button class="chip ${UI.anP==='month'?'on':''}" data-act="anp" data-v="month">Mese</button><button class="chip ${UI.anP==='year'?'on':''}" data-act="anp" data-v="year">Anno</button></div>
+ <div class="row3" style="grid-template-columns:44px 1fr 44px;align-items:center;margin-bottom:10px"><button class="mini" data-act="ano" data-v="-1">◀</button><b style="text-align:center;text-transform:capitalize">${r.label}</b><button class="mini" data-act="ano" data-v="1">▶</button></div>
+ <div class="kpi">${kp('Fatturato',fmtE(T.rev),`già maturato ${fmtE(T.revPast)}`)}${kp('Notti vendute',T.nights,`${days*APTS.length} disponibili`)}${kp('Occupazione',fmtP(occ))}${kp('Prezzo medio/notte',fmtE(adr))}${kp('Soggiorni',T.stays,T.stays?`${Math.round(T.stayNights/T.stays*10)/10} notti medie`:'')}${kp('Presenze',T.pres,'ospiti × notti')}${kp('Da incassare',fmtE(T.unpaid))}${kp('Netto stimato',fmtE(net),`comm. ${fmtE(T.comm)} · pulizie ${fmtE(clean)}`)}</div>${costHint}
+ ${chart}<h2>Per appartamento</h2>${per}<h2>Per canale</h2><div class="card">${src}</div>
+ <small>Il fatturato di un soggiorno è diviso tra i mesi in proporzione alle notti. Le prenotazioni senza prezzo contano €0.</small>`;
+}
+
+function badgeN(){const t=todayS();return allItems().filter(i=>!i.done&&ymd(i.due)<=t).length}
 function render(){
  const v=$('#view'),y=window.scrollY;
- v.innerHTML={oggi:vOggi,cal:vCal,sogg:vSogg,altro:vAltro}[UI.tab]();
+ v.innerHTML={oggi:vOggi,cal:vCal,sogg:vSogg,an:vAn,altro:vAltro}[UI.tab]();
  $('#fab').style.display=UI.tab==='altro'?'none':'block';
- $('#nav').innerHTML=[['oggi','🏠','Oggi'],['cal','🗓️','Calendario'],['sogg','🧾','Soggiorni'],['altro','⚙️','Altro']].map(([k,i,n])=>`<button class="${UI.tab===k?'on':''}" data-act="tab" data-v="${k}"><i>${i}</i>${n}</button>`).join('');
+ $('#nav').innerHTML=[['oggi','🏠','Oggi'],['cal','🗓️','Calendario'],['sogg','🧾','Soggiorni'],['an','📈','Analisi'],['altro','⚙️','Altro']].map(([k,i,n])=>`<button class="${UI.tab===k?'on':''}" data-act="tab" data-v="${k}"><i>${i}</i>${n}${k==='oggi'&&badgeN()?`<b class="nb">${badgeN()}</b>`:''}</button>`).join('');
  window.scrollTo(0,y);
 }
 function renderSoft(){const a=document.activeElement;if(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)&&$('#view').contains(a)){UI.pending=true;return}render()}
@@ -411,6 +486,7 @@ function openBooking(id,preset){
  const past=!ex?`<label class="sw" style="margin:6px 0 10px"><input type="checkbox" id="bf-past" ${b.ci<=t?'checked':''}> Soggiorno già iniziato: segna come fatte le attività passate</label>`:'';
  openSheet(ex?'Modifica soggiorno':'Nuovo soggiorno',`
  <div class="f"><span>Appartamento</span></div>${seg('apt',APTS.map(a=>[a,aptName(a)]),b.apt,true)}
+ ${ex&&ex.phone?`<div class="row2"><a class="btn sec" href="https://wa.me/${waNum(ex.phone)}" target="_blank" rel="noopener" style="margin:0 0 10px">WhatsApp ↗</a><a class="btn sec" href="tel:${esc(ex.phone)}" style="margin:0 0 10px">📞 Chiama</a></div>`:''}
  <label class="f"><span>Nome ospite</span><input id="bf-name" value="${esc(b.name)}" autocomplete="off"></label>
  <label class="f"><span>Telefono (con prefisso)</span><input id="bf-phone" type="tel" value="${esc(b.phone)}" placeholder="+39 333 1234567"></label>
  <div class="row2"><label class="f"><span>Numero ospiti</span><input id="bf-guests" type="number" min="1" value="${b.guests}"></label><label class="f"><span>Prezzo totale €</span><input id="bf-price" type="number" value="${esc(b.price)}"></label></div>
@@ -418,6 +494,7 @@ function openBooking(id,preset){
  <div class="row2"><label class="f"><span>Check-in</span><input id="bf-ci" type="date" value="${b.ci}"></label><label class="f"><span>Ora</span><input id="bf-cit" type="time" value="${b.ciTime}"></label></div>
  <div class="row2"><label class="f"><span>Check-out</span><input id="bf-co" type="date" value="${b.co}"></label><label class="f"><span>Ora</span><input id="bf-cot" type="time" value="${b.coTime}"></label></div>
  <div class="f"><span>Da dove arriva</span></div>${seg('source',SOURCES.map(s=>[s,s]),b.source)}
+ <div class="f"><span>Pagamento</span></div>${seg('paid',[['0','Da incassare'],['1','Incassato']],b.paid?'1':'0')}
  <label class="f"><span>Note</span><textarea id="bf-notes" rows="2">${esc(b.notes)}</textarea></label>
  <div class="warn" id="bf-warn"></div>${past}
  <button class="btn" data-act="saveb" data-id="${id||''}">Salva soggiorno</button>
@@ -425,7 +502,7 @@ function openBooking(id,preset){
  UI.getDraft=()=>({id,vals:readForm()});
 }
 const grp=g=>{const e=document.querySelector(`[data-grp=${g}] .on`);return e?e.dataset.v:''};
-function readForm(){const g=i=>($('#'+i)||{}).value;return {apt:grp('apt'),lang:grp('lang'),source:grp('source'),name:g('bf-name'),phone:g('bf-phone'),guests:g('bf-guests'),price:g('bf-price'),ci:g('bf-ci'),ciTime:g('bf-cit'),co:g('bf-co'),coTime:g('bf-cot'),notes:g('bf-notes')}}
+function readForm(){const g=i=>($('#'+i)||{}).value;return {apt:grp('apt'),lang:grp('lang'),source:grp('source'),paid:grp('paid'),name:g('bf-name'),phone:g('bf-phone'),guests:g('bf-guests'),price:g('bf-price'),ci:g('bf-ci'),ciTime:g('bf-cit'),co:g('bf-co'),coTime:g('bf-cot'),notes:g('bf-notes')}}
 function openTodo(){
  UI.sheet='todo';
  openSheet('Nuova attività',`<label class="f"><span>Cosa devi fare?</span><input id="td-t" placeholder="Es. Comprare detersivo"></label>
@@ -492,6 +569,10 @@ const ACT={
  filt(el){UI.aptFilter=el.dataset.v;render()},
  seg(el){el.parentElement.querySelectorAll('.sg').forEach(x=>x.classList.remove('on'));el.classList.add('on')},
  newt(){openTodo()},
+ cptpl(el){const ap=el.dataset.a,l=el.dataset.v;S.settings.tplApt[ap][l]=clone(S.settings.tpl[l]);saveSettings();render();toast('✓ Copiato: ora modifica i testi')},
+ cell(el,e){const r=el.closest('.tlin').getBoundingClientRect(),i=Math.floor((e.clientX-r.left-78)/46);if(i<0)return;const d=addDays(addDays(todayS(),-3),i);openBooking(null,{apt:el.dataset.apt,ci:d,co:addDays(d,2)})},
+ anp(el){UI.anP=el.dataset.v;UI.anO=0;render()},
+ ano(el){UI.anO+=+el.dataset.v;render()},
  savet(){const t=$('#td-t').value.trim();if(!t){toast('Scrivi cosa devi fare');return}putT({id:uid(),title:t,apt:grp('tapt')||'',date:$('#td-d').value,time:$('#td-h').value,done:false});closeSheet();render()},
  delt(el){delT(el.dataset.id);closeSheet();render()},
  copymsg(){copyText($('#msgtx').value,$('#msgtx'))},
@@ -501,7 +582,7 @@ const ACT={
   if(!f.name.trim()){toast('Inserisci il nome dell\'ospite');return}
   if(!f.ci||!f.co||f.co<=f.ci){toast('Il check-out deve essere dopo il check-in');return}
   const id=el.dataset.id,ex=id?S.bookings[id]:null;
-  const b={...(ex||{}),id:id||uid(),apt:f.apt||'nocino',name:f.name.trim(),phone:f.phone.trim(),guests:Math.max(1,+f.guests||1),price:f.price,lang:f.lang||'it',ci:f.ci,ciTime:f.ciTime||'15:00',co:f.co,coTime:f.coTime||'10:00',source:f.source||'Altro',notes:f.notes,done:(ex&&ex.done)||{}};
+  const b={...(ex||{}),id:id||uid(),apt:f.apt||'nocino',name:f.name.trim(),phone:f.phone.trim(),guests:Math.max(1,+f.guests||1),price:f.price,lang:f.lang||'it',ci:f.ci,ciTime:f.ciTime||'15:00',co:f.co,coTime:f.coTime||'10:00',source:f.source||'Altro',paid:f.paid==='1',notes:f.notes,done:(ex&&ex.done)||{}};
   if(!ex)b.created=Date.now();
   const p=$('#bf-past');
   if(p&&p.checked){const now=new Date();for(const t of bookingTasks(b))if(t.due<now)b.done[t.k]=Date.now()}
@@ -513,18 +594,18 @@ const ACT={
  addrec(){S.settings.recurring.push({id:'r'+Date.now(),t:'Nuova attività',freq:'week',dow:1,dom:1,time:'10:00',on:true});saveSettings();render()},
  delrec(el){S.settings.recurring.splice(+el.dataset.i,1);saveSettings();render()},
  rsttpl(el){S.settings.tpl[el.dataset.v]=clone(DEFTPL[el.dataset.v]);saveSettings();render();toast('Modelli ripristinati')},
- backup(){const ta=document.createElement('textarea');ta.value=JSON.stringify({settings:S.settings,bookings:S.bookings,todos:S.todos,st:S.st});document.body.appendChild(ta);copyText(ta.value,ta).then?.(()=>{});setTimeout(()=>ta.remove(),500)},
+ backup(){S.st.lastBackup=Date.now();saveState();const ta=document.createElement('textarea');ta.value=JSON.stringify({settings:S.settings,bookings:S.bookings,todos:S.todos,st:S.st});document.body.appendChild(ta);copyText(ta.value,ta).then?.(()=>{});setTimeout(()=>ta.remove(),500)},
  restore(){try{const j=JSON.parse($('#rest').value);S.settings=merge(defSettings(),j.settings);S.bookings=j.bookings||{};S.todos=j.todos||{};S.st=merge({recDone:{},tip:false},j.st);lsSave();saveSettings();saveState();Object.values(S.bookings).forEach(b=>dbSet('bookings/'+b.id,b));Object.values(S.todos).forEach(t=>dbSet('todos/'+t.id,t));render();toast('✓ Ripristinato')}catch(e){toast('Backup non valido')}}
 };
 document.addEventListener('click',e=>{const el=e.target.closest('[data-act]');if(!el)return;if(el.tagName==='A')return;const f=ACT[el.dataset.act];if(f){e.preventDefault?.();f(el,e)}});
 document.addEventListener('change',e=>{
  const el=e.target.closest('[data-set]');
- if(el){let v=el.type==='checkbox'?el.checked:el.value;if(el.dataset.t==='num')v=parseInt(v)||0;
+ if(el){let v=el.type==='checkbox'?el.checked:el.value;if(el.dataset.t==='num')v=parseFloat(v)||0;
   setPath(S.settings,el.dataset.set,v);saveSettings();
   if(/\.freq$/.test(el.dataset.set))render();}
  if(e.target.id==='bf-ci'){const ci=$('#bf-ci').value,co=$('#bf-co');if(ci&&(!co.value||co.value<=ci))co.value=addDays(ci,1)}
 });
-document.addEventListener('input',e=>{if(e.target.id==='msgtx'){const a=$('#wa');if(a&&a.getAttribute('href')){a.href=a.href.replace(/\?text=.*$/,'?text='+encodeURIComponent(e.target.value))}}});
+document.addEventListener('input',e=>{if(e.target.id==='q'){UI.q=e.target.value;$('#slist').innerHTML=listSogg();return}if(e.target.id==='msgtx'){const a=$('#wa');if(a&&a.getAttribute('href')){a.href=a.href.replace(/\?text=.*$/,'?text='+encodeURIComponent(e.target.value))}}});
 document.addEventListener('focusout',()=>{if(UI.pending){UI.pending=false;setTimeout(()=>{const a=document.activeElement;if(!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName)))render()},250)}});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)renderSoft()});
 
